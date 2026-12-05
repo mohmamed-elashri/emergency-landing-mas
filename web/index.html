@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09131e">
+  <title>Emergency Landing Simulator</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to simulation</a>
+  <main class="shell" id="main-content">
+    <header class="masthead">
+      <div>
+        <div class="eyebrow">Agent-Based Systems · Airport Operations</div>
+        <h1>Emergency Landing Simulator</h1>
+      </div>
+      <div class="system-state"><span class="status-light" aria-hidden="true"></span><span>Fictional airfield</span></div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Simulator views">
+      <button id="tab-live" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="panel-live" tabindex="0">Live Simulation</button>
+      <button id="tab-results" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-results" tabindex="-1">Results</button>
+      <button id="tab-logic" class="tab" type="button" role="tab" aria-selected="false" aria-controls="panel-logic" tabindex="-1">Agent Logic</button>
+    </nav>
+
+    <section id="panel-live" class="tab-panel" role="tabpanel" aria-labelledby="tab-live">
+      <section class="live-toolbar" aria-label="Live simulation controls">
+        <label class="scenario-control">Scenario
+          <select id="scenario" name="scenario" autocomplete="off">
+            <option value="occupied">Runway 09L occupied</option>
+            <option value="clear">Both runways open</option>
+            <option value="signal">Uncertain runway status</option>
+            <option value="closure">Runway closes after reservation</option>
+            <option value="closed">Both runways closed</option>
+            <option value="no_alternative">No eligible alternate after reservation</option>
+            <option value="weather">Crosswind and low visibility</option>
+            <option value="visibility_drop">Visibility drops after reservation</option>
+            <option value="sensor_loss">Weather sensor loss</option>
+            <option value="team_failure">Ground-response team unavailable</option>
+            <option value="low_fuel">Low-fuel aircraft</option>
+            <option value="dual">Two aircraft require coordination</option>
+            <option value="wind_shift">Wind changes after reservation</option>
+          </select>
+        </label>
+        <button id="load" type="button">Load scenario</button>
+        <div class="playback" aria-label="Playback controls">
+          <button id="play" class="primary" type="button" disabled>Play</button>
+          <button id="pause" type="button" disabled>Pause</button>
+          <button id="step" type="button" disabled>Next tick</button>
+          <button id="replay" type="button" disabled>Replay</button>
+        </div>
+        <details class="advanced-settings">
+          <summary>Advanced settings</summary>
+          <div class="advanced-fields">
+            <label>Seed <input id="seed" name="seed" type="number" min="0" max="99999" value="7" autocomplete="off" required></label>
+            <label>Benchmark seeds <input id="benchmark-seeds" name="benchmark-seeds" type="number" min="1" max="100" value="30" autocomplete="off" required></label>
+          </div>
+        </details>
+        <p id="error" class="error" role="alert" hidden></p>
+      </section>
+
+      <div class="live-layout">
+        <section class="map-panel" aria-labelledby="map-title">
+          <div class="section-heading">
+            <div>
+              <span class="section-kicker">Live airfield</span>
+              <h2 id="map-title">Airport overview</h2>
+              <p id="phase" aria-live="polite">Loading simulation…</p>
+            </div>
+            <div class="tick"><span>Tick</span><strong id="tick">00</strong></div>
+          </div>
+
+          <div class="airport-map">
+            <div id="aircraft" class="flight-track" data-mode="routine">
+              <span class="plane" aria-hidden="true">✈</span>
+              <span id="aircraft-label">FLT-314 · inbound</span>
+            </div>
+            <div class="runway" id="runway-left" data-state="unknown">
+              <div class="runway-end runway-start" aria-hidden="true"><span></span></div>
+              <div class="runway-title"><strong>09L</strong><span>West approach</span></div>
+              <div class="centerline" id="runway-left-centerline" aria-hidden="true"></div>
+              <div class="runway-state"><span id="left-state">Unknown</span><small id="left-detail">Awaiting sensor data</small></div>
+              <div class="access-point"><span class="access-marker" aria-hidden="true"></span><span>West access</span></div>
+            </div>
+            <div class="runway" id="runway-right" data-state="unknown">
+              <div class="runway-end runway-start" aria-hidden="true"><span></span></div>
+              <div class="runway-title"><strong>09R</strong><span>East approach</span></div>
+              <div class="centerline" id="runway-right-centerline" aria-hidden="true"></div>
+              <div class="runway-state"><span id="right-state">Unknown</span><small id="right-detail">Awaiting sensor data</small></div>
+              <div class="access-point"><span class="access-marker" aria-hidden="true"></span><span>East access</span></div>
+            </div>
+            <div class="response-strip" id="response-strip" data-status="standby">
+              <span class="response-marker" id="response-marker" aria-hidden="true"></span>
+              <div><strong id="response-title">Response teams on standby</strong><p id="response-detail">Reserve position: Standby</p></div>
+            </div>
+          </div>
+
+          <div class="map-footer" aria-label="Current flight and weather data">
+            <div><span>Priority</span><strong id="priority">Routine</strong></div>
+            <div><span>Reserved runway</span><strong id="reserved">—</strong></div>
+            <div><span>Delay</span><strong id="delay">0</strong></div>
+            <div><span>Visibility</span><strong id="visibility">—</strong></div>
+            <div><span>Wind</span><strong id="crosswind">—</strong></div>
+            <div><span>Fuel</span><strong id="fuel">100%</strong></div>
+          </div>
+          <div class="map-legend" aria-label="Runway state legend">
+            <span><i class="legend-dot available"></i>Available</span>
+            <span><i class="legend-dot occupied"></i>Occupied</span>
+            <span><i class="legend-dot reserved"></i>Reserved</span>
+            <span><i class="legend-dot closed"></i>Closed</span>
+            <span><i class="legend-dot unknown"></i>Unknown</span>
+          </div>
+        </section>
+
+        <aside class="decision-rail" aria-label="Decision and event timeline">
+          <section id="decision-card" class="decision-card" aria-labelledby="decision-title">
+            <span class="section-kicker">Latest decision</span>
+            <h2 id="decision-title" aria-live="polite">Awaiting Mayday</h2>
+            <p id="decision-reason">Load a scenario and start the simulation to see decisions and their evidence.</p>
+          </section>
+          <section class="timeline-card" aria-labelledby="timeline-title">
+            <div class="rail-heading">
+              <div><span class="section-kicker">Operational record</span><h2 id="timeline-title">Timeline</h2></div>
+            </div>
+            <p id="timeline-empty" class="empty-state">Key decisions will appear here as the simulation advances.</p>
+            <ol id="timeline" class="timeline"></ol>
+          </section>
+          <details id="event-log" class="message-log">
+            <summary><span>Full agent message log</span><span id="message-count">0 messages</span></summary>
+            <div class="log-controls">
+              <input id="log-agent" name="log-agent" type="search" placeholder="Filter sender or receiver…" aria-label="Filter messages by sender or receiver" autocomplete="off">
+              <select id="log-performative" name="log-performative" aria-label="Filter messages by performative" autocomplete="off">
+                <option value="">All performatives</option>
+                <option value="cfp">cfp</option>
+                <option value="propose">propose</option>
+                <option value="accept-proposal">accept-proposal</option>
+                <option value="reject-proposal">reject-proposal</option>
+                <option value="agree">agree</option>
+                <option value="refuse">refuse</option>
+                <option value="cancel">cancel</option>
+                <option value="inform">inform</option>
+                <option value="request">request</option>
+              </select>
+            </div>
+            <ol id="messages" class="messages" tabindex="0" aria-label="Full agent message history"></ol>
+          </details>
+        </aside>
+      </div>
+    </section>
+
+    <section id="panel-results" class="tab-panel" role="tabpanel" aria-labelledby="tab-results" hidden>
+      <div class="tab-intro">
+        <div><span class="section-kicker">Measured outcomes</span><h2>Results &amp; evidence</h2><p>Policy comparison, flight outcomes and reproducible experiment data.</p></div>
+        <div class="export-actions"><button id="export-csv" type="button" disabled>Download CSV</button><button id="export-json" type="button" disabled>Download JSON</button></div>
+      </div>
+
+      <section class="result-section" aria-labelledby="results-title">
+        <div class="section-heading compact">
+          <div><span class="section-kicker">Policy comparison</span><h2 id="results-title">Scenario comparison</h2><p id="results-note">Complete the simulation to compare all four policies.</p></div>
+        </div>
+        <p id="comparison-placeholder" class="empty-state">Policy results will appear when the live simulation reaches its final tick.</p>
+        <div id="comparison-wrap" class="table-wrap" hidden>
+          <table>
+            <thead><tr><th scope="col">Policy</th><th scope="col">Runway</th><th scope="col">Landed*</th><th scope="col">Team ready*</th><th scope="col">Routine delay</th><th scope="col">Conflicts</th></tr></thead>
+            <tbody id="comparison"></tbody>
+          </table>
+        </div>
+        <p id="comparison-note" class="table-note" hidden>* Simulation ticks after the Mayday. Lower delay is better. — indicates an event did not occur.</p>
+      </section>
+
+      <section class="result-section" aria-labelledby="flight-results-title">
+        <div class="section-heading compact"><div><span class="section-kicker">Per-flight allocation</span><h2 id="flight-results-title">Flight outcomes</h2></div></div>
+        <p id="flight-results-placeholder" class="empty-state">Flight outcomes will be available when the simulation is complete.</p>
+        <div id="flight-results-wrap" class="table-wrap" hidden>
+          <table>
+            <thead><tr><th scope="col">Flight</th><th scope="col">Aircraft</th><th scope="col">Runway</th><th scope="col">Reserved tick</th><th scope="col">Landing tick</th><th scope="col">Team ready</th><th scope="col">Outcome</th></tr></thead>
+            <tbody id="flight-results"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="result-section" aria-labelledby="learning-title">
+        <div class="section-heading compact">
+          <div><span class="section-kicker">Adaptive policy</span><h2 id="learning-title">Reserve staging values</h2><p id="learning-values">No completed runs for this scenario.</p></div>
+          <button id="reset-learning" type="button">Clear learning</button>
+        </div>
+      </section>
+
+      <section class="result-section" aria-labelledby="benchmark-title">
+        <div class="section-heading compact">
+          <div><span class="section-kicker">Repeated trials</span><h2 id="benchmark-title">Multi-seed benchmark</h2><p id="benchmark-note">Mean and standard deviation across seeds.</p></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Policy</th><th scope="col">Experiments</th><th scope="col">Landing success</th><th scope="col">Landing mean ticks</th><th scope="col">Landing std</th><th scope="col">Response mean ticks</th><th scope="col">Delay mean</th><th scope="col">Conflicts mean</th></tr></thead>
+            <tbody id="benchmark-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="result-section" aria-labelledby="evidence-title">
+        <div class="section-heading compact">
+          <div><span class="section-kicker">Optimizer diagnostics</span><h2 id="evidence-title">Sensitivity &amp; PSO evidence</h2></div>
+        </div>
+        <div class="evidence-grid">
+          <div><h3>Utility weight sensitivity</h3><div class="table-wrap"><table><thead><tr><th scope="col">Response / delay</th><th scope="col">Success</th><th scope="col">Landing mean</th><th scope="col">Delay mean</th></tr></thead><tbody id="weight-results"></tbody></table></div></div>
+          <div><h3>PSO particle sensitivity</h3><div class="table-wrap"><table><thead><tr><th scope="col">Particles / iterations</th><th scope="col">Success</th><th scope="col">Final cost</th><th scope="col">Runway distribution</th></tr></thead><tbody id="particle-results"></tbody></table></div></div>
+          <div><h3>Runway confidence</h3><div id="confidence-state" class="confidence-state">Load a scenario to see sensor confidence.</div></div>
+          <div><h3>PSO convergence</h3><ol id="pso-trace" class="pso-trace"></ol></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="panel-logic" class="tab-panel" role="tabpanel" aria-labelledby="tab-logic" hidden>
+      <div class="tab-intro">
+        <div><span class="section-kicker">Multi-agent coordination</span><h2>Agent Logic</h2><p>From emergency call to validated landing, with coordination and learning at each stage.</p></div>
+      </div>
+      <section class="result-section" aria-labelledby="architecture-title">
+        <div class="section-heading compact"><div><span class="section-kicker">Decision pipeline</span><h2 id="architecture-title">Decision flow</h2><p>PEAS → safety → utility → contracting → BDI</p></div></div>
+        <ol class="flow">
+          <li><strong>1 · Mayday</strong><span>Surface and weather sensors report the emergency.</span></li>
+          <li><strong>2 · Safety gate</strong><span>Revalidate runway, weather and aircraft requirements.</span></li>
+          <li><strong>3 · PSO + utility</strong><span>Rank eligible runway allocations by response and delay.</span></li>
+          <li><strong>4 · Contract Net</strong><span>Request proposals and select an available response team.</span></li>
+          <li><strong>5 · BDI dispatch</strong><span>Form beliefs, goals and intentions for team staging.</span></li>
+          <li><strong>6 · Learning</strong><span>Critic feedback updates reserve staging values.</span></li>
+        </ol>
+      </section>
+      <section class="result-section" aria-labelledby="bdi-title">
+        <div class="section-heading compact"><div><span class="section-kicker">Current response team</span><h2 id="bdi-title">BDI state</h2></div></div>
+        <div id="bdi-state" class="bdi-state">Beliefs, desires and intentions will appear when a response team is dispatched.</div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
